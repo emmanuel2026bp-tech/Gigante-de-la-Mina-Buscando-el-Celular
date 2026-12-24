@@ -1,6 +1,8 @@
 import math
 import pygame
 from constantes import HEIGHT, ROCK_COOLDOWN_FRAMES, WIDTH
+from gorro_navidad import dibujar_gorro_navidad
+
 
 def get_menu_buttons():
     play_rect = pygame.Rect(WIDTH // 2 - 115, 315, 230, 56)
@@ -145,16 +147,23 @@ def draw_victory_scene(screen, fonts, time, win_time):
     pygame.draw.circle(screen, (13, 17, 23), (cx + 8, gy - 42), 3)
     pygame.draw.arc(screen, (13, 17, 23), (cx - 11, gy - 40, 22, 16), math.pi + 0.2, math.tau - 0.2, 3)
 
+    dibujar_gorro_navidad(
+        target=screen,
+        cx=cx,
+        head_top_y=gy - 60,
+        scale=1.45,
+    )
+
     pygame.draw.rect(screen, (31, 111, 235), (cx + 26, int(gy + 16 + tap_r * 0.4), 15, 24))
     pygame.draw.rect(screen, (121, 192, 255), (cx + 26, int(gy + 16 + tap_r * 0.4), 15, 24), 2)
 
     pygame.draw.line(screen, (91, 122, 157), (cx - 28, gy + 6), (int(cx - 10 + tap_l), gy + 34), 13)
     pygame.draw.line(screen, (91, 122, 157), (cx + 28, gy + 6), (cx + 31, int(gy + 22 + tap_r * 0.4)), 13)
 
-    pygame.draw.rect(screen, (22, 27, 34), (cx - 135, gy - 108, 270, 32))
-    pygame.draw.rect(screen, (48, 54, 61), (cx - 135, gy - 108, 270, 32), 2)
+    pygame.draw.rect(screen, (22, 27, 34), (cx - 135, gy - 142, 270, 32))
+    pygame.draw.rect(screen, (48, 54, 61), (cx - 135, gy - 142, 270, 32), 2)
     joke = fonts["bar"].render("Jugando contra bots... y aun así pierde", True, (255, 166, 87))
-    screen.blit(joke, (cx - joke.get_width() // 2, gy - 99))
+    screen.blit(joke, (cx - joke.get_width() // 2, gy - 133))
 
     title = fonts["title"].render("¡VICTORIA! CADENAS ROTAS", True, (63, 185, 80))
     sub = fonts["sub"].render("El gigante recuperó su celular y volvió a su partida de bots.", True, (230, 237, 243))

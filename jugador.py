@@ -1,6 +1,7 @@
 import math
 import pygame
 from constantes import HEIGHT, LAVA_BORDER, ROCK_COOLDOWN_FRAMES, WIDTH
+from gorro_navidad import dibujar_gorro_navidad
 from terreno import draw_dashed_line, resolver_colision_circulo_rects
 
 
@@ -20,6 +21,7 @@ def crear_jugador():
         "throw_anim": 0,
         "bag_shake": 0,
         "walk_phase": 0.0,
+        "facing": 1,
     }
 
 
@@ -49,6 +51,7 @@ def mover_jugador(player, keys, mouse_pos, obstacles=()):
     player["vx"] = player["x"] - prev_x
     player["vy"] = player["y"] - prev_y
     player["aim_angle"] = math.atan2(mouse_pos[1] - player["y"], mouse_pos[0] - player["x"])
+    player["facing"] = -1 if math.cos(player["aim_angle"]) < -0.15 else 1
 
     for k in ("cooldown", "invuln", "throw_anim", "bag_shake"):
         if player[k] > 0:
@@ -116,6 +119,13 @@ def dibujar_gigante(target, player, chained, phase, time):
     pygame.draw.line(target, (13, 17, 23), (cx + 8, cy - 27), (cx + 2, cy - 24), 2)
     pygame.draw.rect(target, (255, 255, 255), (cx - 6, cy - 24, 3, 3))
     pygame.draw.rect(target, (255, 255, 255), (cx + 3, cy - 24, 3, 3))
+
+    dibujar_gorro_navidad(
+        target=target,
+        cx=cx,
+        head_top_y=cy - 36,
+        scale=0.95,
+    )
 
     if chained:
         draw_dashed_line(target, (208, 215, 222), (cx - 20, cy - 6), (cx + 20, cy + 14), 5, 3, 3)
