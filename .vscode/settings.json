@@ -1,0 +1,6 @@
+{
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "powerquery.client.additionalSymbolsDirectories": [
+        "c:/Users/Usuario/OneDrive/Escritorio/Gigante de la Mina Buscando el Celular/.vscode/excel-pq-symbols"
+    ]
+}
