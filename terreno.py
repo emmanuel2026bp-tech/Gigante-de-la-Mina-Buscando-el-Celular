@@ -1,4 +1,3 @@
-# terreno_3.py
 import math
 import pygame
 
@@ -113,11 +112,6 @@ def resolver_colision_circulo_rects(entity, rects, push_margin=0.0):
 
 def dibujar_suelo(target):
     target.fill((25, 33, 29))
-    for x in range(0, WIDTH, 46):
-        pygame.draw.line(target, (36, 46, 41), (x, 0), (x, HEIGHT), 1)
-    for y in range(0, HEIGHT, 46):
-        pygame.draw.line(target, (36, 46, 41), (0, y), (WIDTH, y), 1)
-    pygame.draw.circle(target, (56, 58, 42), (WIDTH // 2, HEIGHT // 2), 92, 2)
 
 
 def dibujar_obstaculos_busqueda(target, obstacles):
@@ -128,47 +122,41 @@ def dibujar_obstaculos_busqueda(target, obstacles):
             obs["w"],
             obs["h"],
         )
-        pygame.draw.rect(target, (12, 15, 14), rect.move(3, 5), border_radius=5)
-        pygame.draw.rect(target, (56, 62, 68), rect, border_radius=5)
-        pygame.draw.rect(target, (108, 118, 128), rect, 2, border_radius=5)
-        pygame.draw.line(
-            target,
-            (42, 47, 52),
-            (rect.left + 8, rect.centery),
-            (rect.right - 8, rect.centery),
-            2,
-        )
+        pygame.draw.rect(target, (56, 62, 68), rect)
 
 
 def dibujar_pilares(target, pillars):
     for pl in pillars:
-        rect = pygame.Rect(
-            int(pl["x"] - pl["w"] / 2),
-            int(pl["y"] - pl["h"] / 2),
-            pl["w"],
-            pl["h"],
-        )
-        shadow = rect.move(4, 6)
-        pygame.draw.rect(target, (12, 16, 15), shadow, border_radius=6)
-        pygame.draw.rect(target, (68, 76, 84), rect, border_radius=6)
-        border_col = (
-            (210, 153, 34)
-            if pl.get("hp", 3) < pl.get("max_hp", 3)
-            else (125, 136, 148)
-        )
-        pygame.draw.rect(target, border_col, rect, 2, border_radius=6)
-        inner = rect.inflate(-14, -14)
-        pygame.draw.rect(target, (52, 59, 66), inner, border_radius=4)
+        cx, cy = int(pl["x"]), int(pl["y"])
+        w, h = int(pl["w"]), int(pl["h"])
+        rect = pygame.Rect(cx - w // 2, cy - h // 2, w, h)
 
-        if pl.get("hp", 3) < pl.get("max_hp", 3):
-            pygame.draw.line(target, (20, 24, 28), rect.topleft, rect.center, 2)
-            pygame.draw.line(
-                target, (20, 24, 28), rect.center, (rect.right - 6, rect.top + 10), 2
-            )
-            if pl["hp"] <= 1:
-                pygame.draw.line(
-                    target, (248, 81, 73), rect.center, rect.bottomright, 2
-                )
+        pygame.draw.rect(target, (68, 76, 84), rect)
+
+        hp = pl.get("hp", 3)
+        max_hp = pl.get("max_hp", 3)
+        damaged = hp < max_hp
+
+        border_col = (210, 153, 34) if damaged else (125, 136, 148)
+        pygame.draw.rect(target, border_col, rect, 2)
+
+        if damaged or pl.get("cracked"):
+            crack_col = (28, 32, 36)
+            pts_1 = [
+                (rect.left + 6, rect.top + 5),
+                (cx - 4, cy - 3),
+                (cx + 5, cy + 6),
+                (rect.right - 7, rect.bottom - 6),
+            ]
+            pygame.draw.lines(target, crack_col, False, pts_1, 2)
+
+            if hp <= 1:
+                pts_2 = [
+                    (rect.right - 6, rect.top + 7),
+                    (cx + 4, cy - 5),
+                    (rect.left + 9, rect.bottom - 8),
+                ]
+                pygame.draw.lines(target, crack_col, False, pts_2, 2)
 
 
 def dibujar_escombros(target, debris):
@@ -179,36 +167,16 @@ def dibujar_escombros(target, debris):
             d["w"],
             d["h"],
         )
-        pygame.draw.rect(target, (44, 49, 54), rect, border_radius=3)
-        pygame.draw.rect(target, (96, 106, 118), rect, 1, border_radius=3)
+        pygame.draw.rect(target, (44, 49, 54), rect)
 
 
 def dibujar_destellos_polvo(target, dust_flashes):
-    for df in dust_flashes:
-        max_life = max(1, df["max_life"])
-        progress = 1.0 - (df["life"] / max_life)
-        radius = int(
-            df["start_radius"] + (df["end_radius"] - df["start_radius"]) * progress
-        )
-        alpha = max(0, int(190 * (1.0 - progress)))
-        surf = pygame.Surface((radius * 2 + 8, radius * 2 + 8), pygame.SRCALPHA)
-        center = radius + 4
-        pygame.draw.circle(surf, (176, 172, 164, alpha), (center, center), radius)
-        pygame.draw.circle(
-            surf,
-            (220, 214, 200, int(alpha * 0.65)),
-            (center, center),
-            max(2, int(radius * 0.55)),
-        )
-        target.blit(surf, (int(df["x"]) - center, int(df["y"]) - center))
+    return
 
 
 def dibujar_lava_bordes(target, time, lava_flash_timer):
-    pulse = int(math.sin(time * 0.16) * 18)
-    base_col = (214, 62, 18)
-    glow_col = (255, max(80, min(200, 128 + pulse)), 24)
-    edge_col = (255, 210, 66)
-
+    base_col = (205, 58, 16)
+    edge_col = (240, 165, 45)
     rects = [
         (0, 0, WIDTH, LAVA_BORDER),
         (0, HEIGHT - LAVA_BORDER, WIDTH, LAVA_BORDER),
@@ -217,43 +185,14 @@ def dibujar_lava_bordes(target, time, lava_flash_timer):
     ]
     for r in rects:
         pygame.draw.rect(target, base_col, r)
-
-    for i in range(0, WIDTH, 36):
-        off = int(math.sin(time * 0.12 + i * 0.08) * 6)
-        pygame.draw.circle(target, glow_col, (i, LAVA_BORDER - 6 + off), 13)
-        pygame.draw.circle(target, glow_col, (i, HEIGHT - LAVA_BORDER + 6 - off), 13)
-    for j in range(0, HEIGHT, 36):
-        off = int(math.cos(time * 0.12 + j * 0.08) * 6)
-        pygame.draw.circle(target, glow_col, (LAVA_BORDER - 6 + off, j), 13)
-        pygame.draw.circle(target, glow_col, (WIDTH - LAVA_BORDER + 6 - off, j), 13)
-
-    strobe = 0.5 + 0.5 * math.sin(time * 0.45)
-    boost = (lava_flash_timer / 18.0) * 110 if lava_flash_timer > 0 else 0.0
-    red_alpha = int(min(220, 45 + strobe * 95 + boost))
-    flash_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-    for r in rects:
-        pygame.draw.rect(flash_surf, (255, 24, 24, red_alpha), r)
-    target.blit(flash_surf, (0, 0))
-
     inner = pygame.Rect(
         LAVA_BORDER, LAVA_BORDER, WIDTH - LAVA_BORDER * 2, HEIGHT - LAVA_BORDER * 2
     )
-    border_tint = (255, 65, 65) if red_alpha > 125 else edge_col
-    pygame.draw.rect(target, border_tint, inner, 3)
+    pygame.draw.rect(target, edge_col, inner, 2)
 
 
 def dibujar_ondas(target, shockwaves):
-    for sw in shockwaves:
-        rad = int(sw["radius"])
-        w = max(2, int(sw["width"] * (sw["alpha"] / 225.0)))
-        size = rad * 2 + w * 2 + 4
-        ring_surf = pygame.Surface((size, size), pygame.SRCALPHA)
-        center = size // 2
-        r, g, b = sw["color"]
-        pygame.draw.circle(
-            ring_surf, (r, g, b, int(sw["alpha"])), (center, center), rad, w
-        )
-        target.blit(ring_surf, (int(sw["x"]) - center, int(sw["y"]) - center))
+    return
 
 
 def dibujar_cajas(target, crates):
@@ -263,13 +202,10 @@ def dibujar_cajas(target, crates):
         )
         pygame.draw.rect(target, (139, 90, 43), rect)
         pygame.draw.rect(target, (210, 153, 34), rect, 2)
-        pygame.draw.line(target, (210, 153, 34), rect.topleft, rect.bottomright, 2)
 
 
 def dibujar_celular(target, pos, time, font_bot):
     px, py = int(pos[0]), int(pos[1])
-    pulse = int(16 + math.sin(time * 0.14) * 4)
-    pygame.draw.circle(target, (88, 166, 255), (px, py), pulse, 2)
     pygame.draw.rect(target, (31, 111, 235), (px - 11, py - 17, 22, 34))
     pygame.draw.rect(target, (121, 192, 255), (px - 11, py - 17, 22, 34), 2)
     tag = font_bot.render("CEL", True, (165, 214, 255))

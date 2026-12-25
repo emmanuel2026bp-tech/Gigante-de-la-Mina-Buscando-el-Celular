@@ -11,7 +11,7 @@ from constantes import (
     METEOR_SPAWN_INTERVAL,
     WIDTH,
 )
-from terreno import draw_rotated_rect, resolver_colision_circulo_rects
+from terreno import draw_dashed_line, draw_rotated_rect, resolver_colision_circulo_rects
 
 
 def crear_oleada(wave_num=1):
@@ -81,6 +81,9 @@ def crear_zarek(player):
         "stream_timer": 0,
         "stream_angle": math.pi,
         "stream_turn_dir": 1,
+        "wrecking_warn_timer": 0,
+        "wrecking_warn_angle": math.pi,
+        "wrecking_speed": 11.5,
         "tremor_x": 0.0,
         "tremor_y": 0.0,
         "angle": math.pi,
@@ -138,7 +141,7 @@ def calcular_intercepcion(ox, oy, speed, player, lead_blend=0.65, max_lead_time=
         return direct_angle
 
     t = min(max_lead_time, dist / speed)
-    for _ in range(3):
+    for _ in range(2):
         px = player["x"] + vx * t
         py = player["y"] + vy * t
         t = min(max_lead_time, math.hypot(px - ox, py - oy) / speed)
@@ -193,24 +196,20 @@ def _spawn_random_meteor_warning(game):
 
     px, py = player["x"], player["y"]
     vx, vy = player.get("vx", 0.0), player.get("vy", 0.0)
-
-    # Predicción moderada para presionar la ruta sin caer clavado en el centro exacto
-    lead_frames = 24.0
-    pred_x = px + vx * lead_frames
-    pred_y = py + vy * lead_frames
+    pred_x = px + vx * 24.0
+    pred_y = py + vy * 24.0
 
     min_spacing = 74.0
     warnings = getattr(game, "meteor_warnings", ())
     near_player_roll = random.random() < 0.75
 
     best_pos = None
-    for _ in range(16):
+    for _ in range(8):
         if near_player_roll:
             ang = random.random() * math.tau
             dist = random.uniform(26.0, 68.0)
             mx = pred_x + math.cos(ang) * dist
             my = pred_y + math.sin(ang) * dist
-
             if math.hypot(mx - px, my - py) < 18.0:
                 mx += math.cos(ang) * 22.0
                 my += math.sin(ang) * 22.0
@@ -339,7 +338,6 @@ def actualizar_enemigos(game, player, obstacles=()):
     if b.get("meteor_cooldown", 0) > 0:
         b["meteor_cooldown"] -= 1
 
-    # Retiro de 5 segundos en Fase 1
     if b.get("retreat_active"):
         b["invuln"] = max(b["invuln"], 4)
         b["retreat_timer"] -= 1
@@ -348,7 +346,7 @@ def actualizar_enemigos(game, player, obstacles=()):
             b["x"] = b["target_x"]
             b["y"] = -55.0
             b["cd"] = 55
-            game.trigger_shake(magnitude=10.0, duration=12)
+            game.trigger_shake(magnitude=6.0, duration=8)
             game.audio.play("boss_jump")
             game.message = "¡Rey Zarek ha vuelto! Los arqueros dorados siguen activos."
         return
@@ -358,6 +356,7 @@ def actualizar_enemigos(game, player, obstacles=()):
         b["phase_two"] = True
         b["retreat_active"] = False
         b["retreat_timer"] = 0
+        b["wrecking_warn_timer"] = 0
         b["jump_phase"] = "none"
         b["meteor_phase"] = "none"
         b["meteor_cooldown"] = FPS * 5
@@ -371,12 +370,9 @@ def actualizar_enemigos(game, player, obstacles=()):
         cross = base_aim - math.atan2(player["y"] - HEIGHT / 2, player["x"] - WIDTH / 2)
         b["stream_pending_turn_dir"] = 1 if math.sin(cross) >= 0 else -1
         b["angle"] = base_aim
-        game.rage_banner_timer = 135
-        game.lava_flash_timer = 32
-        game.trigger_shake(magnitude=20.0, duration=30)
-        game.spawn_shockwave(
-            b["x"], b["y"], max_radius=260, color=(255, 56, 48), width=10, speed=8.8
-        )
+        game.rage_banner_timer = 110
+        game.lava_flash_timer = 0
+        game.trigger_shake(magnitude=10.0, duration=14)
         try:
             game.audio.play("boss_slam")
         except Exception:
@@ -389,7 +385,12 @@ def actualizar_enemigos(game, player, obstacles=()):
     ang = calcular_intercepcion(
         b["x"], b["y"], royal_speed, player, lead_blend=royal_lead, max_lead_time=46.0
     )
-    if not b["stream_active"] and not b["stream_charging"] and b.get("meteor_phase") == "none":
+    if (
+        not b["stream_active"]
+        and not b["stream_charging"]
+        and b.get("wrecking_warn_timer", 0) <= 0
+        and b.get("meteor_phase") == "none"
+    ):
         b["angle"] = ang
 
     if b.get("meteor_phase") == "ascend":
@@ -406,8 +407,6 @@ def actualizar_enemigos(game, player, obstacles=()):
         b["meteor_timer"] -= 1
         if b["meteor_spawn_cd"] <= 0:
             _spawn_random_meteor_warning(game)
-            if len(game.meteor_warnings) < 3 and random.random() < 0.25:
-                _spawn_random_meteor_warning(game)
             b["meteor_spawn_cd"] = METEOR_SPAWN_INTERVAL
         else:
             b["meteor_spawn_cd"] -= 1
@@ -425,9 +424,32 @@ def actualizar_enemigos(game, player, obstacles=()):
             b["meteor_phase"] = "none"
             b["meteor_cooldown"] = FPS * 11
             b["cd"] = 58
-            game.trigger_shake(magnitude=12.0, duration=14)
+            game.trigger_shake(magnitude=8.0, duration=10)
             game.audio.play("boss_slam")
         return
+
+    if b.get("wrecking_warn_timer", 0) > 0:
+        b["wrecking_warn_timer"] -= 1
+        b["angle"] = b.get("wrecking_warn_angle", b["angle"])
+        if b["wrecking_warn_timer"] == 0:
+            ang_w = b["wrecking_warn_angle"]
+            spd_w = b.get("wrecking_speed", 12.0)
+            game.enemy_projectiles.append(
+                _crear_proyectil(
+                    "seismic",
+                    b["x"] + math.cos(ang_w) * 40,
+                    b["y"] + math.sin(ang_w) * 40,
+                    ang_w,
+                    spd_w,
+                    13,
+                    120,
+                    18,
+                    pierce=True,
+                    breaks_pillars=True,
+                    homing_rate=0.0,
+                )
+            )
+            game.audio.play("enemy_shot")
 
     if b["entering"]:
         b["x"] += (b["target_x"] - b["x"]) * 0.12
@@ -439,34 +461,17 @@ def actualizar_enemigos(game, player, obstacles=()):
             game.message = "Rey Zarek en el centro."
     elif b["stream_charging"]:
         b["stream_charge_timer"] -= 1
-        charge_progress = 1.0 - max(0, b["stream_charge_timer"]) / max(
-            1, b["stream_charge_total"]
-        )
-        amp = 5.0 + charge_progress * 6.5
-        b["tremor_x"] = math.sin(game.time * 1.9) * amp
-        b["tremor_y"] = math.cos(game.time * 2.3) * amp * 0.85
         target_ang = math.atan2(player["y"] - b["y"], player["x"] - b["x"])
         b["angle"] = _girar_angulo(b["angle"], target_ang, 0.04)
-        game.lava_flash_timer = max(game.lava_flash_timer, 3)
-
-        if game.time % 6 == 0:
-            game.spawn_particles(
-                b["x"] + math.cos(b["angle"]) * 28,
-                b["y"] + math.sin(b["angle"]) * 28,
-                (255, 72, 48),
-                4,
-            )
 
         if b["stream_charge_timer"] <= 0:
             b["stream_charging"] = False
-            b["tremor_x"] = 0.0
-            b["tremor_y"] = 0.0
             b["stream_active"] = True
             b["stream_shots_left"] = b["stream_pending_shots"]
             b["stream_timer"] = 0
             b["stream_angle"] = math.atan2(player["y"] - b["y"], player["x"] - b["x"])
             b["stream_turn_dir"] = b["stream_pending_turn_dir"]
-            game.trigger_shake(magnitude=14.0, duration=14)
+            game.trigger_shake(magnitude=8.0, duration=8)
             game.audio.play("boss_jump")
     elif b["stream_active"]:
         anchor_x = b["target_x"] + math.cos(game.time * 0.025) * 18
@@ -526,22 +531,8 @@ def actualizar_enemigos(game, player, obstacles=()):
             b["jump_height"] = 0.0
             b["jump_phase"] = "land"
             b["jump_timer"] = 14
-            game.spawn_shockwave(
-                b["x"], b["y"], max_radius=190, color=(255, 82, 66), width=8, speed=7.2
-            )
-            game.spawn_shockwave(
-                b["x"],
-                b["y"],
-                max_radius=130,
-                color=(255, 210, 90),
-                width=4,
-                speed=4.8,
-                alpha=170,
-            )
-            game.trigger_shake(magnitude=18.0, duration=28)
-            game.lava_flash_timer = 18
+            game.trigger_shake(magnitude=10.0, duration=12)
             game.audio.play("boss_slam")
-            game.spawn_particles(b["x"], b["y"], (255, 77, 77), 48)
             game.damage_pillars_in_radius(b["x"], b["y"], b["jump_radius"] + 34, dmg=2)
 
             if low_hp:
@@ -594,16 +585,12 @@ def actualizar_enemigos(game, player, obstacles=()):
 
         b["cd"] -= 1
         if b["cd"] <= 0:
-            # 5.º ataque de cada ciclo en Fase 1 (se repite en Fase 1, nunca en Fase 2)
             if not low_hp and b["attack_index"] % 5 == 4:
                 b["attack_index"] += 1
                 b["retreat_active"] = True
                 b["retreat_timer"] = b.get("retreat_duration", FPS * 5)
                 b["invuln"] = b["retreat_timer"] + 10
                 game.golden_archers = _crear_arqueros_dorados(b)
-                for ar in game.golden_archers:
-                    game.spawn_particles(ar["x"], ar["y"], (255, 215, 0), 22)
-                game.spawn_particles(b["x"], b["y"], (255, 215, 0), 28)
                 game.audio.play("wave_spawn")
                 game.message = "¡Rey Zarek se retira 5s! 2 arqueros dorados en el centro."
                 b["x"] = -200.0
@@ -674,28 +661,14 @@ def actualizar_enemigos(game, player, obstacles=()):
                 )
                 game.message = "¡Salto del Rey!"
             elif pattern == 3:
-                seismic_speed = 5.2 if low_hp else 4.6
-                seismic_ang = calcular_intercepcion(
-                    b["x"], b["y"], seismic_speed, player, lead_blend=0.78, max_lead_time=44.0
-                )
-                game.enemy_projectiles.append(
-                    _crear_proyectil(
-                        "seismic",
-                        b["x"] + math.cos(seismic_ang) * 38,
-                        b["y"] + math.sin(seismic_ang) * 38,
-                        seismic_ang,
-                        seismic_speed,
-                        13,
-                        105,
-                        18,
-                        pierce=True,
-                        breaks_pillars=True,
-                        homing_rate=0.024 if low_hp else 0.018,
-                    )
-                )
+                seismic_speed = 13.0 if low_hp else 11.5
+                seismic_ang = math.atan2(player["y"] - b["y"], player["x"] - b["x"])
+                b["wrecking_warn_timer"] = 36
+                b["wrecking_warn_angle"] = seismic_ang
+                b["wrecking_speed"] = seismic_speed
                 game.audio.play("boss_jump")
-                game.message = "¡Onda sísmica!"
-                b["cd"] = 76 if low_hp else 98
+                game.message = "¡Aviso: Bola demoledora!"
+                b["cd"] = 78 if low_hp else 98
             else:
                 b["burst_queue"] = 4 if low_hp else 3
                 b["burst_timer"] = 0
@@ -709,138 +682,109 @@ def actualizar_enemigos(game, player, obstacles=()):
 
 def dibujar_guardia(target, gd):
     cx, cy = int(gd["x"]), int(gd["y"])
-    ex = cx + math.cos(gd["angle"]) * 26
-    ey = cy + math.sin(gd["angle"]) * 26
-    pygame.draw.line(target, (201, 209, 217), (cx, cy), (ex, ey), 4)
-    pygame.draw.circle(target, (48, 54, 61), (cx, cy), gd["r"])
-    pygame.draw.circle(target, (139, 148, 158), (cx, cy), gd["r"], 2)
-    pygame.draw.arc(target, (210, 153, 34), (cx - 11, cy - 13, 22, 22), 0, math.pi, 6)
+    pygame.draw.circle(target, (65, 72, 82), (cx, cy), gd["r"])
+    pygame.draw.line(
+        target,
+        (201, 209, 217),
+        (cx, cy),
+        (int(cx + math.cos(gd["angle"]) * 22), int(cy + math.sin(gd["angle"]) * 22)),
+        3,
+    )
 
 
 def dibujar_minero(target, mn):
     cx, cy = int(mn["x"]), int(mn["y"])
-    ex = cx + math.cos(mn["angle"]) * 23
-    ey = cy + math.sin(mn["angle"]) * 23
-    pygame.draw.line(target, (201, 154, 91), (cx, cy), (ex, ey), 3)
     pygame.draw.circle(target, (184, 115, 51), (cx, cy), mn["r"])
-    pygame.draw.arc(target, (227, 179, 65), (cx - 10, cy - 13, 20, 20), 0, math.pi, 5)
-    pygame.draw.rect(target, (255, 243, 161), (cx + 5, cy - 10, 5, 4))
+    pygame.draw.line(
+        target,
+        (227, 179, 65),
+        (cx, cy),
+        (int(cx + math.cos(mn["angle"]) * 18), int(cy + math.sin(mn["angle"]) * 18)),
+        3,
+    )
 
 
 def dibujar_arquero_dorado(target, ar):
     cx, cy = int(ar["x"]), int(ar["y"])
-    ex = cx + math.cos(ar["angle"]) * 26
-    ey = cy + math.sin(ar["angle"]) * 26
-    pygame.draw.line(target, (255, 224, 102), (cx, cy), (ex, ey), 4)
-    pygame.draw.circle(target, (166, 124, 24), (cx, cy), ar["r"])
-    pygame.draw.circle(target, (255, 215, 0), (cx, cy), ar["r"], 2)
-    pygame.draw.arc(target, (255, 243, 161), (cx - 11, cy - 13, 22, 22), 0, math.pi, 5)
-    bar_w = 28
-    hp_ratio = max(0.0, ar["hp"] / max(1, ar.get("max_hp", 5)))
-    pygame.draw.rect(target, (13, 17, 23), (cx - bar_w // 2, cy - ar["r"] - 11, bar_w, 5))
-    pygame.draw.rect(
+    pygame.draw.circle(target, (212, 168, 32), (cx, cy), ar["r"])
+    pygame.draw.line(
         target,
-        (255, 215, 0),
-        (cx - bar_w // 2, cy - ar["r"] - 11, int(bar_w * hp_ratio), 5),
+        (255, 243, 161),
+        (cx, cy),
+        (int(cx + math.cos(ar["angle"]) * 22), int(cy + math.sin(ar["angle"]) * 22)),
+        3,
     )
+    bar_w = 24
+    hp_ratio = max(0.0, ar["hp"] / max(1, ar.get("max_hp", 5)))
+    pygame.draw.rect(target, (13, 17, 23), (cx - bar_w // 2, cy - ar["r"] - 9, bar_w, 4))
+    pygame.draw.rect(target, (255, 215, 0), (cx - bar_w // 2, cy - ar["r"] - 9, int(bar_w * hp_ratio), 4))
 
 
 def dibujar_zarek(target, boss, font_bar):
     if not boss or boss.get("retreat_active"):
         return
-    if boss.get("meteor_phase") == "raining":
-        bar_w = 340
-        bar_x = (WIDTH - bar_w) // 2
-        bar_y = 54
-        pygame.draw.rect(target, (13, 17, 23), (bar_x - 2, bar_y - 2, bar_w + 4, 20))
-        pygame.draw.rect(
-            target,
-            (218, 54, 51),
-            (bar_x, bar_y, int(bar_w * max(0, boss["hp"] / boss["max_hp"])), 16),
-        )
-        pygame.draw.rect(target, (255, 215, 0), (bar_x, bar_y, bar_w, 16), 2)
-        label = font_bar.render(
-            f"REY ZAREK [LLUVIA DE FUEGO]: {max(0, boss['hp'])} / {boss['max_hp']}",
-            True,
-            (255, 255, 255),
-        )
-        target.blit(label, (WIDTH // 2 - label.get_width() // 2, bar_y + 1))
-        return
 
-    if boss["jump_phase"] in ("warn", "air"):
-        total_warn = max(1, boss.get("jump_total_timer", 52))
-        progress = (
-            1.0 - max(0, boss["jump_timer"]) / total_warn
-            if boss["jump_phase"] == "warn"
-            else 1.0
-        )
-        alpha = int((0.18 + progress * 0.28) * 255)
-        rad = int(boss["jump_radius"])
-        overlay = pygame.Surface((rad * 2 + 8, rad * 2 + 8), pygame.SRCALPHA)
-        pygame.draw.circle(overlay, (248, 81, 73, alpha), (rad + 4, rad + 4), rad)
-        pygame.draw.circle(overlay, (255, 77, 77, 255), (rad + 4, rad + 4), rad, 4)
-        target.blit(
-            overlay, (int(boss["jump_x"]) - rad - 4, int(boss["jump_y"]) - rad - 4)
-        )
+    if boss.get("meteor_phase") != "raining":
+        if boss["jump_phase"] in ("warn", "air"):
+            pygame.draw.circle(
+                target,
+                (255, 77, 77),
+                (int(boss["jump_x"]), int(boss["jump_y"])),
+                int(boss["jump_radius"]),
+                3,
+            )
 
-    cx = int(boss["x"] + boss.get("tremor_x", 0.0))
-    cy = int(boss["y"] + boss.get("tremor_y", 0.0))
-    shadow = pygame.Surface((64, 28), pygame.SRCALPHA)
-    pygame.draw.ellipse(shadow, (0, 0, 0, 105), (0, 0, 64, 28))
-    target.blit(shadow, (int(boss["x"]) - 32, int(boss["y"]) + 4))
+        cx = int(boss["x"] + boss.get("tremor_x", 0.0))
+        cy = int(boss["y"] + boss.get("tremor_y", 0.0))
+        by = int(cy - boss["jump_height"])
 
-    if boss.get("phase_two"):
-        pulse_r = int(boss["r"] + 12 + math.sin(pygame.time.get_ticks() * 0.02) * 5)
-        pygame.draw.circle(target, (255, 59, 48), (cx, int(cy - boss["jump_height"])), pulse_r, 3)
+        if boss.get("wrecking_warn_timer", 0) > 0:
+            ang_w = boss["wrecking_warn_angle"]
+            start_pos = (cx + math.cos(ang_w) * 34, by + math.sin(ang_w) * 34)
+            end_pos = (cx + math.cos(ang_w) * 950, by + math.sin(ang_w) * 950)
+            draw_dashed_line(target, (255, 90, 40), start_pos, end_pos, 18, 12, 4)
+            pygame.draw.circle(
+                target,
+                (255, 215, 0),
+                (int(cx + math.cos(ang_w) * 95), int(by + math.sin(ang_w) * 95)),
+                7,
+            )
 
-    by = int(cy - boss["jump_height"])
-    pygame.draw.ellipse(target, (122, 32, 48), (cx - 28, by - 4, 56, 44))
+        pygame.draw.ellipse(target, (20, 20, 24), (int(boss["x"]) - 28, int(boss["y"]) + 8, 56, 20))
+        pygame.draw.ellipse(target, (122, 32, 48), (cx - 28, by - 4, 56, 44))
+        staff_x = cx + math.cos(boss["angle"]) * 48
+        staff_y = by + math.sin(boss["angle"]) * 48
+        pygame.draw.line(target, (210, 153, 34), (cx, by), (staff_x, staff_y), 4)
+        pygame.draw.circle(target, (255, 215, 0), (int(staff_x), int(staff_y)), 6)
 
-    staff_x = cx + math.cos(boss["angle"]) * 48
-    staff_y = by + math.sin(boss["angle"]) * 48
-    pygame.draw.line(target, (210, 153, 34), (cx, by), (staff_x, staff_y), 4)
-    pygame.draw.circle(target, (255, 215, 0), (int(staff_x), int(staff_y)), 6)
+        if boss["has_phone"]:
+            px = cx + math.cos(boss["angle"]) * 28
+            py = by - 18 + math.sin(boss["angle"]) * 12
+            draw_rotated_rect(
+                target, (31, 111, 235), (px, py), (12, 19), boss["angle"], (121, 192, 255), 2
+            )
 
-    if boss["has_phone"]:
-        px = cx + math.cos(boss["angle"]) * 28
-        py = by - 18 + math.sin(boss["angle"]) * 12
-        draw_rotated_rect(
-            target, (31, 111, 235), (px, py), (12, 19), boss["angle"], (121, 192, 255), 2
-        )
+        face_col = (255, 243, 161) if boss["invuln"] > 0 else (230, 184, 156)
+        pygame.draw.circle(target, face_col, (cx, by), 21)
+        pygame.draw.circle(target, (140, 93, 67), (cx, by), 21, 2)
+        pygame.draw.circle(target, (31, 35, 40), (cx - 7, by - 3), 3)
+        pygame.draw.circle(target, (31, 35, 40), (cx + 7, by - 3), 3)
 
-    face_col = (255, 243, 161) if boss["invuln"] > 0 else (230, 184, 156)
-    pygame.draw.circle(target, face_col, (cx, by), 21)
-    pygame.draw.circle(target, (140, 93, 67), (cx, by), 21, 2)
+        crown = [
+            (cx - 16, by - 15),
+            (cx - 13, by - 30),
+            (cx - 4, by - 21),
+            (cx, by - 33),
+            (cx + 4, by - 21),
+            (cx + 13, by - 30),
+            (cx + 16, by - 15),
+        ]
+        pygame.draw.polygon(target, (255, 215, 0), crown)
 
-    if boss.get("stream_charging") or boss.get("phase_two"):
-        charge_ratio = (
-            1.0 - max(0, boss["stream_charge_timer"]) / max(1, boss["stream_charge_total"])
-            if boss.get("stream_charging")
-            else 0.45
-        )
-        red_alpha = int(min(210, 75 + charge_ratio * 135))
-        red_surf = pygame.Surface((68, 68), pygame.SRCALPHA)
-        pygame.draw.circle(red_surf, (235, 28, 28, red_alpha), (34, 34), 26)
-        target.blit(red_surf, (cx - 34, by - 34))
-
-    pygame.draw.circle(target, (31, 35, 40), (cx - 7, by - 3), 3)
-    pygame.draw.circle(target, (31, 35, 40), (cx + 7, by - 3), 3)
-
-    crown = [
-        (cx - 16, by - 15),
-        (cx - 13, by - 30),
-        (cx - 4, by - 21),
-        (cx, by - 33),
-        (cx + 4, by - 21),
-        (cx + 13, by - 30),
-        (cx + 16, by - 15),
-    ]
-    pygame.draw.polygon(target, (255, 215, 0), crown)
-
-    if boss.get("stream_charging"):
-        secs = max(0.1, boss["stream_charge_timer"] / FPS)
-        charge_txt = font_bar.render(f"CARGANDO {secs:.1f}s", True, (255, 110, 96))
-        target.blit(charge_txt, (cx - charge_txt.get_width() // 2, by - 54))
+        if boss.get("stream_charging"):
+            secs = max(0.1, boss["stream_charge_timer"] / FPS)
+            charge_txt = font_bar.render(f"CARGANDO {secs:.1f}s", True, (255, 110, 96))
+            target.blit(charge_txt, (cx - charge_txt.get_width() // 2, by - 54))
 
     bar_w = 340
     bar_x = (WIDTH - bar_w) // 2
@@ -852,9 +796,9 @@ def dibujar_zarek(target, boss, font_bar):
         (bar_x, bar_y, int(bar_w * max(0, boss["hp"] / boss["max_hp"])), 16),
     )
     pygame.draw.rect(target, (255, 215, 0), (bar_x, bar_y, bar_w, 16), 2)
-    fase_tag = " [FURIOSO]" if boss.get("phase_two") else ""
+    tag = " [LLUVIA DE FUEGO]" if boss.get("meteor_phase") == "raining" else (" [FURIOSO]" if boss.get("phase_two") else "")
     label = font_bar.render(
-        f"REY ZAREK{fase_tag}: {max(0, boss['hp'])} / {boss['max_hp']}",
+        f"REY ZAREK{tag}: {max(0, boss['hp'])} / {boss['max_hp']}",
         True,
         (255, 255, 255),
     )

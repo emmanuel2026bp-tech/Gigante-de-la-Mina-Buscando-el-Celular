@@ -91,7 +91,7 @@ class Game:
             return list(self.pillars)
         return list(self.pillars) + list(self.crates)
 
-    def trigger_shake(self, magnitude=14.0, duration=22):
+    def trigger_shake(self, magnitude=10.0, duration=14):
         self.shake_magnitude = max(self.shake_magnitude, magnitude)
         self.shake_timer = max(self.shake_timer, duration)
 
@@ -124,46 +124,23 @@ class Game:
             }
         )
 
-    def spawn_shockwave(
-        self, x, y, max_radius=175, color=(255, 92, 68), width=7, speed=6.5, alpha=225
-    ):
-        self.shockwaves.append(
-            {
-                "x": float(x),
-                "y": float(y),
-                "radius": 18.0,
-                "max_radius": float(max_radius),
-                "speed": float(speed),
-                "width": int(width),
-                "alpha": float(alpha),
-                "color": color,
-            }
-        )
+    def spawn_shockwave(self, *args, **kwargs):
+        return
 
     def spawn_pillar_wreckage(self, pl):
-        self.dust_flashes.append(
-            {
-                "x": float(pl["x"]),
-                "y": float(pl["y"]),
-                "start_radius": 22.0,
-                "end_radius": max(pl["w"], pl["h"]) * 1.45,
-                "life": 22,
-                "max_life": 22,
-            }
-        )
-        for _ in range(5):
+        for _ in range(3):
             angle = random.random() * math.tau
-            dist = random.uniform(6.0, max(pl["w"], pl["h"]) * 0.45)
+            dist = random.uniform(6.0, max(pl["w"], pl["h"]) * 0.4)
             self.debris.append(
                 {
                     "x": pl["x"] + math.cos(angle) * dist,
                     "y": pl["y"] + math.sin(angle) * dist,
-                    "w": random.randint(10, 18),
-                    "h": random.randint(8, 15),
+                    "w": random.randint(10, 16),
+                    "h": random.randint(8, 14),
                 }
             )
 
-    def _spawn_heal_pickup(self, x, y, amount=20):
+    def _spawn_heal_pickup(self, x, y, amount=30):
         self.heal_pickups.append(
             {
                 "x": float(x),
@@ -182,22 +159,17 @@ class Game:
             if math.hypot(cx - closest_x, cy - closest_y) <= radius:
                 pl["hp"] -= dmg
                 pl["cracked"] = True
-                self.spawn_particles(pl["x"], pl["y"], (145, 156, 168), 14)
                 if pl["hp"] <= 0:
                     self.spawn_pillar_wreckage(pl)
-                    self._spawn_heal_pickup(pl["x"], pl["y"], amount=20)
+                    self._spawn_heal_pickup(pl["x"], pl["y"], amount=30)
                     self.pillars.remove(pl)
-                    self.spawn_particles(pl["x"], pl["y"], (95, 106, 118), 26)
                     destroyed_any = True
                 else:
                     cracked_any = True
 
         if destroyed_any:
             self.audio.play("crate_break")
-            self.message = "¡Pilar roto! Curación (+20 HP)."
-        elif cracked_any:
-            self.audio.play("crate_hit")
-            self.message = "¡Pilares agrietados!"
+            self.message = "¡Pilar roto! Curación (+30 HP)."
 
     def _boss_special_immune(self):
         return self.star_charging_timer > 0 or self.star_special_timer > 0
@@ -209,7 +181,7 @@ class Game:
         self.enemy_projectiles.clear()
         self.fire_zones.clear()
         self.meteor_warnings.clear()
-        self.lava_flash_timer = 24
+        self.lava_flash_timer = 0
         self.rage_banner_timer = 0
         self.star_special_triggered = False
         self.star_charging_timer = 0
@@ -219,7 +191,7 @@ class Game:
         self.star_angle = 0.0
         self.boss = crear_zarek(self.player)
         self.message = "¡Rey Zarek!"
-        self.trigger_shake(magnitude=14.0, duration=18)
+        self.trigger_shake(magnitude=10.0, duration=12)
         self.audio.play_boss_appear(fallback="boss_jump")
         self.audio.start_boss_music(phase_two=False)
 
@@ -229,15 +201,13 @@ class Game:
         star_spin = 0.0605
         for i in range(arms):
             ang = self.star_angle + (math.tau / arms) * i
-            vx = math.cos(ang) * speed
-            vy = math.sin(ang) * speed
             self.enemy_projectiles.append(
                 {
                     "type": "star_beam",
                     "x": float(boss["x"] + math.cos(ang) * (boss["r"] + 10)),
                     "y": float(boss["y"] + math.sin(ang) * (boss["r"] + 10)),
-                    "vx": vx,
-                    "vy": vy,
+                    "vx": math.cos(ang) * speed,
+                    "vy": math.sin(ang) * speed,
                     "angle": ang,
                     "speed": speed,
                     "r": 6.5,
@@ -265,15 +235,7 @@ class Game:
                 self.player["y"] - b["y"], self.player["x"] - b["x"]
             )
             self.rage_banner_timer = 95
-            self.trigger_shake(magnitude=15.0, duration=24)
-            self.spawn_shockwave(
-                b["x"],
-                b["y"],
-                max_radius=220,
-                color=(255, 145, 32),
-                width=7,
-                speed=6.0,
-            )
+            self.trigger_shake(magnitude=10.0, duration=14)
             try:
                 self.audio.play("boss_star")
             except Exception:
@@ -284,34 +246,15 @@ class Game:
             self.star_charging_timer -= 1
             b["invuln"] = max(b.get("invuln", 0), 2)
             self.star_angle = (self.star_angle + 0.055) % math.tau
-            self.trigger_shake(magnitude=10.5, duration=4)
-            if self.time % 4 == 0:
-                ang = random.random() * math.tau
-                dist = random.uniform(35.0, 125.0)
-                self.spawn_particles(
-                    b["x"] + math.cos(ang) * dist,
-                    b["y"] + math.sin(ang) * dist,
-                    (255, 150, 40),
-                    3,
-                )
             if self.star_charging_timer == 0:
                 self.star_special_timer = 270
                 self.star_special_cd = 0
-                self.trigger_shake(magnitude=17.0, duration=28)
-                self.spawn_shockwave(
-                    b["x"],
-                    b["y"],
-                    max_radius=280,
-                    color=(255, 80, 20),
-                    width=9,
-                    speed=8.5,
-                )
+                self.trigger_shake(magnitude=12.0, duration=16)
                 self.message = "¡ESTRELLA DE FUEGO! Rodéalo por los bordes."
 
         elif self.star_special_timer > 0:
             self.star_special_timer -= 1
             b["invuln"] = max(b.get("invuln", 0), 2)
-            self.trigger_shake(magnitude=8.5, duration=4)
             if self.star_special_cd <= 0:
                 self._emit_star_fire_streams(b)
                 self.star_special_cd = 5
@@ -392,17 +335,17 @@ class Game:
                         pygame.quit()
                         sys.exit()
 
-    def spawn_particles(self, x, y, color, count=10):
-        for _ in range(count):
+    def spawn_particles(self, x, y, color, count=2):
+        for _ in range(min(count, 2)):
             ang = random.random() * math.tau
-            spd = 1.0 + random.random() * 3.4
+            spd = 1.0 + random.random() * 2.2
             self.particles.append(
                 {
                     "x": x,
                     "y": y,
                     "vx": math.cos(ang) * spd,
                     "vy": math.sin(ang) * spd,
-                    "life": 24 + random.random() * 14,
+                    "life": 14,
                     "color": color,
                 }
             )
@@ -445,7 +388,6 @@ class Game:
         p["hp"] -= dmg
         if not ignore_invuln:
             p["invuln"] = 34
-        self.spawn_particles(p["x"], p["y"], (255, 123, 114), 12)
         if p["hp"] <= 0:
             p["hp"] = 0
             self.phase = "lost"
@@ -460,22 +402,12 @@ class Game:
             fz["life"] -= 1
             if fz["burn_cd"] > 0:
                 fz["burn_cd"] -= 1
-            if self.time % 6 == 0:
-                ang = random.random() * math.tau
-                dist = random.uniform(0.0, fz["radius"] * 0.85)
-                self.spawn_particles(
-                    fz["x"] + math.cos(ang) * dist,
-                    fz["y"] + math.sin(ang) * dist,
-                    (255, 115, 28) if random.random() < 0.7 else (255, 215, 70),
-                    2,
-                )
             if (
                 fz["burn_cd"] <= 0
                 and math.hypot(player["x"] - fz["x"], player["y"] - fz["y"])
                 <= fz["radius"] + player["r"] * 0.45
             ):
                 fz["burn_cd"] = BOSS_FIRE_ZONE_INTERVAL
-                self.lava_flash_timer = max(self.lava_flash_timer, 10)
                 self.audio.play("lava")
                 self.damage_player(
                     BOSS_FIRE_ZONE_DAMAGE,
@@ -486,25 +418,12 @@ class Game:
             if fz["life"] <= 0:
                 self.fire_zones.remove(fz)
 
-    def _spawn_meteor_burst(self, x, y):
-        return
-
     def _update_meteor_warnings(self, player):
         for mw in self.meteor_warnings[:]:
             mw["timer"] -= 1
             if mw["timer"] <= 0:
                 self.meteor_warnings.remove(mw)
-                self._spawn_meteor_burst(mw["x"], mw["y"])
-                self.spawn_shockwave(
-                    mw["x"],
-                    mw["y"],
-                    max_radius=mw["radius"] * 1.45,
-                    color=(255, 95, 35),
-                    width=7,
-                    speed=7.5,
-                )
-                self.spawn_particles(mw["x"], mw["y"], (255, 130, 40), 28)
-                self.trigger_shake(magnitude=15.0, duration=18)
+                self.trigger_shake(magnitude=10.0, duration=12)
                 self.audio.play("boss_slam")
                 self.damage_pillars_in_radius(
                     mw["x"], mw["y"], mw["radius"] * 0.85, dmg=2
@@ -531,29 +450,8 @@ class Game:
             self.shake_timer -= 1
             if self.shake_timer == 0:
                 self.shake_magnitude = 0.0
-        if self.lava_flash_timer > 0:
-            self.lava_flash_timer -= 1
-
-        for sw in self.shockwaves[:]:
-            sw["radius"] += sw["speed"]
-            progress = (sw["radius"] - 18.0) / max(1.0, sw["max_radius"] - 18.0)
-            sw["alpha"] = max(0.0, 225.0 * (1.0 - progress))
-            if sw["radius"] >= sw["max_radius"] or sw["alpha"] <= 2.0:
-                self.shockwaves.remove(sw)
-
-        for df in self.dust_flashes[:]:
-            df["life"] -= 1
-            if df["life"] <= 0:
-                self.dust_flashes.remove(df)
 
         if self.phase == "won":
-            if self.time % 14 == 0:
-                self.spawn_particles(
-                    180 + random.random() * (WIDTH - 360),
-                    110 + random.random() * 140,
-                    (63, 185, 80) if random.random() < 0.5 else (255, 215, 0),
-                    6,
-                )
             for pt in self.particles[:]:
                 pt["x"] += pt["vx"]
                 pt["y"] += pt["vy"]
@@ -583,7 +481,6 @@ class Game:
                 p["hp"] = min(max_hp, p["hp"] + hp_orb["amount"])
                 curado = p["hp"] - before
                 self.heal_pickups.remove(hp_orb)
-                self.spawn_particles(p["x"], p["y"], (63, 225, 118), 22)
                 try:
                     self.audio.play("phone_pickup")
                 except Exception:
@@ -591,40 +488,8 @@ class Game:
                 self.message = f"¡Curación +{curado} HP!"
 
         if self.phase == "boss" and self.boss:
-            if self.time % 8 == 0:
-                edge = random.choice(["top", "bottom", "left", "right"])
-                if edge == "top":
-                    self.spawn_particles(
-                        random.uniform(0, WIDTH),
-                        random.uniform(0, LAVA_BORDER),
-                        (255, 140, 26),
-                        3,
-                    )
-                elif edge == "bottom":
-                    self.spawn_particles(
-                        random.uniform(0, WIDTH),
-                        random.uniform(HEIGHT - LAVA_BORDER, HEIGHT),
-                        (255, 140, 26),
-                        3,
-                    )
-                elif edge == "left":
-                    self.spawn_particles(
-                        random.uniform(0, LAVA_BORDER),
-                        random.uniform(0, HEIGHT),
-                        (255, 140, 26),
-                        3,
-                    )
-                else:
-                    self.spawn_particles(
-                        random.uniform(WIDTH - LAVA_BORDER, WIDTH),
-                        random.uniform(0, HEIGHT),
-                        (255, 140, 26),
-                        3,
-                    )
-
             if jugador_en_lava(p) and self.lava_burn_cd <= 0:
-                self.lava_flash_timer = 14
-                self.trigger_shake(magnitude=7.5, duration=10)
+                self.trigger_shake(magnitude=6.0, duration=8)
                 self.audio.play("lava")
                 self.damage_player(
                     LAVA_DAMAGE,
@@ -643,7 +508,6 @@ class Game:
             if punto_en_obstaculos(r["x"], r["y"], r["r"], self.pillars):
                 hit = True
                 self.audio.play("crate_hit")
-                self.spawn_particles(r["x"], r["y"], (145, 156, 168), 8)
 
             if not hit and not self.phone_taken:
                 for c in self.crates[:]:
@@ -657,17 +521,12 @@ class Game:
                     ):
                         c["hp"] -= 1
                         hit = True
-                        self.spawn_particles(r["x"], r["y"], (201, 154, 91), 8)
                         if c["hp"] <= 0:
                             self.audio.play("crate_break")
-                            self.spawn_particles(c["x"], c["y"], (185, 130, 68), 18)
                             if c["has_phone"]:
                                 self.phone_found = True
                                 self.phone_pos = (c["x"], c["y"])
                                 self.message = "¡Celular hallado!"
-                                self.spawn_particles(
-                                    c["x"], c["y"], (88, 166, 255), 24
-                                )
                             self.crates.remove(c)
                         else:
                             self.audio.play("crate_hit")
@@ -678,13 +537,9 @@ class Game:
                     if math.hypot(r["x"] - gd["x"], r["y"] - gd["y"]) < r["r"] + gd["r"]:
                         gd["hp"] -= r["dmg"]
                         hit = True
-                        self.spawn_particles(r["x"], r["y"], (248, 81, 73), 10)
+                        self.audio.play("guard_defeat" if gd["hp"] <= 0 else "enemy_hit")
                         if gd["hp"] <= 0:
-                            self.audio.play("guard_defeat")
-                            self.spawn_particles(gd["x"], gd["y"], (201, 209, 217), 18)
                             self.guards.remove(gd)
-                        else:
-                            self.audio.play("enemy_hit")
                         break
 
             if not hit:
@@ -692,13 +547,9 @@ class Game:
                     if math.hypot(r["x"] - mn["x"], r["y"] - mn["y"]) < r["r"] + mn["r"]:
                         mn["hp"] -= r["dmg"]
                         hit = True
-                        self.spawn_particles(r["x"], r["y"], (210, 153, 34), 10)
+                        self.audio.play("miner_defeat" if mn["hp"] <= 0 else "enemy_hit")
                         if mn["hp"] <= 0:
-                            self.audio.play("miner_defeat")
-                            self.spawn_particles(mn["x"], mn["y"], (184, 115, 51), 18)
                             self.miners.remove(mn)
-                        else:
-                            self.audio.play("enemy_hit")
                         break
 
             if not hit:
@@ -706,13 +557,9 @@ class Game:
                     if math.hypot(r["x"] - ar["x"], r["y"] - ar["y"]) < r["r"] + ar["r"]:
                         ar["hp"] -= r["dmg"]
                         hit = True
-                        self.spawn_particles(r["x"], r["y"], (255, 215, 0), 10)
+                        self.audio.play("guard_defeat" if ar["hp"] <= 0 else "enemy_hit")
                         if ar["hp"] <= 0:
-                            self.audio.play("guard_defeat")
-                            self.spawn_particles(ar["x"], ar["y"], (255, 224, 102), 18)
                             self.golden_archers.remove(ar)
-                        else:
-                            self.audio.play("enemy_hit")
                         break
 
             if (
@@ -726,23 +573,12 @@ class Game:
                     hit = True
                     in_meteor = b.get("meteor_phase") in ("ascend", "raining", "descend")
                     if self._boss_special_immune() or in_meteor:
-                        self.spawn_particles(r["x"], r["y"], (255, 224, 102), 8)
                         self.audio.play("crate_hit")
                     else:
                         b["hp"] -= r["dmg"]
                         b["invuln"] = 6
-                        self.spawn_particles(r["x"], r["y"], (255, 215, 0), 12)
                         if b["hp"] <= 0:
-                            self.spawn_particles(b["x"], b["y"], (88, 166, 255), 48)
-                            self.spawn_shockwave(
-                                b["x"],
-                                b["y"],
-                                max_radius=230,
-                                color=(255, 215, 0),
-                                width=8,
-                                speed=7.5,
-                            )
-                            self.trigger_shake(magnitude=16.0, duration=26)
+                            self.trigger_shake(magnitude=12.0, duration=18)
                             self.audio.stop_music()
                             self.audio.play("boss_defeat")
                             self.phone_dropped = True
@@ -778,15 +614,6 @@ class Game:
             self.audio.stop_music()
 
         for ep in self.enemy_projectiles[:]:
-            homing_rate = ep.get("homing_rate", 0.0)
-            if homing_rate > 0.0 and ep["life"] > 50:
-                desired = math.atan2(p["y"] - ep["y"], p["x"] - ep["x"])
-                diff = (desired - ep["angle"] + math.pi) % math.tau - math.pi
-                ep["angle"] += max(-homing_rate, min(homing_rate, diff))
-                spd = ep.get("speed", math.hypot(ep["vx"], ep["vy"]))
-                ep["vx"] = math.cos(ep["angle"]) * spd
-                ep["vy"] = math.sin(ep["angle"]) * spd
-
             ep["x"] += ep["vx"]
             ep["y"] += ep["vy"]
             ep["life"] -= 1
@@ -802,7 +629,6 @@ class Game:
             if not ep.get("pierce", False) and punto_en_obstaculos(
                 ep["x"], ep["y"], ep["r"], obstacles
             ):
-                self.spawn_particles(ep["x"], ep["y"], (160, 170, 182), 6)
                 self.enemy_projectiles.remove(ep)
                 continue
             if math.hypot(ep["x"] - p["x"], ep["y"] - p["y"]) < ep["r"] + p["r"]:
@@ -827,7 +653,6 @@ class Game:
                 self.phase = "boss"
                 self.crates.clear()
                 self.audio.play("phone_pickup")
-                self.spawn_particles(p["x"], p["y"], (255, 215, 0), 34)
                 self.spawn_zarek()
 
         if self.phase == "pickup" and self.phone_dropped and self.phone_pos:
@@ -842,7 +667,6 @@ class Game:
                 self.audio.stop_music()
                 self.audio.play("phone_pickup")
                 self.audio.play("victory")
-                self.spawn_particles(p["x"], p["y"], (63, 185, 80), 50)
                 self.message = "¡Celular recuperado!"
 
         for pt in self.particles[:]:
@@ -855,32 +679,14 @@ class Game:
     def _draw_fire_zones(self, target):
         for fz in self.fire_zones:
             rad = int(fz["radius"])
-            ratio = max(0.0, fz["life"] / max(1, fz["max_life"]))
-            pulse = 0.78 + 0.22 * math.sin(self.time * 0.28 + fz["x"] * 0.02)
-            alpha = int(min(185, 135 * ratio * pulse))
-            surf = pygame.Surface((rad * 2 + 12, rad * 2 + 12), pygame.SRCALPHA)
-            cx = cy = rad + 6
-            pygame.draw.circle(surf, (235, 62, 18, alpha), (cx, cy), rad)
-            pygame.draw.circle(
-                surf,
-                (255, 175, 45, int(alpha * 0.85)),
-                (cx, cy),
-                max(6, int(rad * 0.62)),
-            )
-            pygame.draw.circle(surf, (255, 95, 30, 225), (cx, cy), rad, 3)
-            target.blit(surf, (int(fz["x"]) - cx, int(fz["y"]) - cy))
+            cx, cy = int(fz["x"]), int(fz["y"])
+            pygame.draw.circle(target, (190, 52, 16), (cx, cy), rad, 3)
 
     def _draw_meteor_warnings(self, target):
         for mw in self.meteor_warnings:
             rad = int(mw["radius"])
-            progress = 1.0 - (mw["timer"] / max(1, mw["max_timer"]))
-            surf = pygame.Surface((rad * 2 + 10, rad * 2 + 10), pygame.SRCALPHA)
-            cx = cy = rad + 5
-            pygame.draw.circle(surf, (255, 90, 30, 42), (cx, cy), rad)
-            pygame.draw.circle(surf, (255, 140, 50, 145), (cx, cy), rad, 2)
-            inner_r = max(4, int(rad * progress))
-            pygame.draw.circle(surf, (255, 210, 90, 165), (cx, cy), inner_r, 2)
-            target.blit(surf, (int(mw["x"]) - cx, int(mw["y"]) - cy))
+            cx, cy = int(mw["x"]), int(mw["y"])
+            pygame.draw.circle(target, (255, 110, 40), (cx, cy), rad, 2)
 
     def _draw_boss_special_charge(self, target):
         if self.phase != "boss" or not self.boss:
@@ -890,58 +696,21 @@ class Game:
             return
         cx, cy = int(b["x"]), int(b["y"])
         if self.star_charging_timer > 0:
-            ratio = 1.0 - (self.star_charging_timer / max(1, self.star_charging_max))
-            radius = int(38 + ratio * 115)
-            pygame.draw.circle(target, (255, 130, 30), (cx, cy), radius, 3)
-            for i in range(5):
-                ang = self.star_angle + (math.tau / 5) * i
-                gx = int(cx + math.cos(ang) * (radius + 24))
-                gy = int(cy + math.sin(ang) * (radius + 24))
-                pygame.draw.line(target, (255, 224, 102), (cx, cy), (gx, gy), 2)
             secs = max(0.1, self.star_charging_timer / FPS)
             tag = self.fonts["hud"].render(
-                f"CARGANDO {secs:.1f}s (INMUNE)", True, (255, 224, 102)
-            )
+    f"CARGANDO {secs:.1f}s (INMUNE)", True, (255, 224, 102)
+)
             target.blit(tag, (cx - tag.get_width() // 2, cy - b["r"] - 36))
         elif self.star_special_timer > 0:
-            pygame.draw.circle(target, (255, 224, 102), (cx, cy), int(b["r"]) + 10, 3)
             tag = self.fonts["hud"].render("INMUNE", True, (255, 224, 102))
             target.blit(tag, (cx - tag.get_width() // 2, cy - b["r"] - 36))
 
-    def _draw_phase_two_tint(self, target):
-        pulse = 0.5 + 0.5 * math.sin(self.time * 0.14)
-        charging_boost = 28 if (self.boss and self.boss.get("stream_charging")) else 0
-        base_alpha = int(min(115, 38 + pulse * 24 + charging_boost))
-        tint = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        tint.fill((175, 18, 18, base_alpha))
-
-        border_alpha = int(min(200, 75 + pulse * 55 + charging_boost * 1.5))
-        border_thick = 42
-        pygame.draw.rect(tint, (255, 34, 28, border_alpha), (0, 0, WIDTH, border_thick))
-        pygame.draw.rect(
-            tint,
-            (255, 34, 28, border_alpha),
-            (0, HEIGHT - border_thick, WIDTH, border_thick),
-        )
-        pygame.draw.rect(tint, (255, 34, 28, border_alpha), (0, 0, border_thick, HEIGHT))
-        pygame.draw.rect(
-            tint,
-            (255, 34, 28, border_alpha),
-            (WIDTH - border_thick, 0, border_thick, HEIGHT),
-        )
-        target.blit(tint, (0, 0))
-
     def _draw_heal_pickups(self, target):
         for hp_orb in self.heal_pickups:
-            bob = math.sin(self.time * 0.12 + hp_orb["x"] * 0.03) * 3.0
-            cx, cy = int(hp_orb["x"]), int(hp_orb["y"] + bob)
+            cx, cy = int(hp_orb["x"]), int(hp_orb["y"])
             r = int(hp_orb["r"])
-            pygame.draw.circle(target, (22, 101, 52), (cx, cy), r + 3)
-            pygame.draw.circle(target, (63, 225, 118), (cx, cy), r)
-            pygame.draw.circle(target, (220, 255, 232), (cx, cy), r, 2)
-            pygame.draw.rect(target, (255, 255, 255), (cx - 6, cy - 2, 12, 4))
-            pygame.draw.rect(target, (255, 255, 255), (cx - 2, cy - 6, 4, 12))
-            tag = self.fonts["bot"].render("+20", True, (220, 255, 232))
+            pygame.draw.rect(target, (63, 225, 118), (cx - r, cy - r, r * 2, r * 2))
+            tag = self.fonts["bot"].render("+20", True, (13, 17, 23))
             target.blit(tag, (cx - tag.get_width() // 2, cy - r - 14))
 
     def draw(self, mouse_pos):
@@ -988,52 +757,36 @@ class Game:
             )
 
         for r in self.rocks:
-            pygame.draw.circle(
-                target, (177, 186, 196), (int(r["x"]), int(r["y"])), int(r["r"])
+            size = max(6, int(r["r"] * 1.6))
+            pygame.draw.rect(
+                target,
+                (177, 186, 196),
+                (int(r["x"] - size // 2), int(r["y"] - size // 2), size, size),
             )
 
         for ep in self.enemy_projectiles:
-            ex, ey, er = int(ep["x"]), int(ep["y"]), int(ep["r"])
-            if ep["type"] == "golden_arrow":
-                pygame.draw.circle(target, (255, 215, 0), (ex, ey), er + 2)
-                pygame.draw.circle(
-                    target, (255, 250, 210), (ex, ey), max(2, er // 2)
-                )
-                continue
-            if ep["type"] == "star_beam":
-                pygame.draw.circle(target, (255, 92, 26), (ex, ey), er + 3)
-                pygame.draw.circle(
-                    target, (255, 224, 102), (ex, ey), max(3, int(ep["r"] * 0.55))
-                )
-                continue
-            if ep["type"] == "seismic":
-                pygame.draw.circle(target, (255, 140, 26), (ex, ey), er + 4, 3)
-                pygame.draw.circle(target, (255, 225, 90), (ex, ey), er)
-                continue
-            if ep["type"] == "fire_stream":
-                pygame.draw.circle(target, (255, 92, 26), (ex, ey), er + 3)
-                pygame.draw.circle(
-                    target, (255, 224, 102), (ex, ey), max(3, int(ep["r"] * 0.55))
-                )
-                continue
+            size = max(6, int(ep["r"] * 1.6))
             col = (
                 (255, 215, 0)
-                if ep["type"] == "royal"
+                if ep["type"] in ("royal", "golden_arrow")
+                else (255, 140, 26)
+                if ep["type"] == "seismic"
+                else (255, 92, 26)
+                if ep["type"] in ("fire_stream", "star_beam")
                 else (255, 77, 77)
                 if ep["type"] == "ring"
                 else (255, 123, 114)
                 if ep["type"] == "baton"
                 else (227, 179, 65)
             )
-            pygame.draw.circle(target, col, (ex, ey), er)
-
-        for pt in self.particles:
             pygame.draw.rect(
-                target, pt["color"], (int(pt["x"]), int(pt["y"]), 4, 4)
+                target,
+                col,
+                (int(ep["x"] - size // 2), int(ep["y"] - size // 2), size, size),
             )
 
-        if self.phase == "boss" and self.boss and self.boss.get("phase_two"):
-            self._draw_phase_two_tint(target)
+        for pt in self.particles:
+            pygame.draw.rect(target, pt["color"], (int(pt["x"]), int(pt["y"]), 3, 3))
 
         pygame.draw.rect(target, (13, 17, 23), (14, 14, WIDTH - 28, 32))
         msg_col = (
@@ -1065,22 +818,6 @@ class Game:
             (201, 209, 217),
         )
         target.blit(hud, (WIDTH - hud.get_width() - 20, 58))
-
-        if self.rage_banner_timer > 0 and self.phase == "boss":
-            alpha = min(255, int((self.rage_banner_timer / 40.0) * 255))
-            banner = pygame.Surface((WIDTH - 340, 58), pygame.SRCALPHA)
-            pygame.draw.rect(
-                banner, (64, 8, 12, int(alpha * 0.88)), banner.get_rect(), border_radius=8
-            )
-            pygame.draw.rect(
-                banner, (255, 77, 77, alpha), banner.get_rect(), 3, border_radius=8
-            )
-            txt = self.fonts["rage"].render(
-                "¡ESTRELLA DE FUEGO! RODÉALO", True, (255, 224, 102)
-            )
-            txt.set_alpha(alpha)
-            banner.blit(txt, (banner.get_width() // 2 - txt.get_width() // 2, 14))
-            target.blit(banner, (170, 106))
 
         ox = oy = 0
         if self.shake_timer > 0 and self.phase not in ("menu", "paused"):
