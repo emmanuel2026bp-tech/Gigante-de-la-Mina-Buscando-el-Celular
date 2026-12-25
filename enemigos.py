@@ -715,7 +715,7 @@ def dibujar_arquero_dorado(target, ar):
     pygame.draw.circle(target, (255, 215, 0), (cx, cy), ar["r"], 2)
     pygame.draw.arc(target, (255, 243, 161), (cx - 11, cy - 13, 22, 22), 0, math.pi, 5)
     bar_w = 28
-    hp_ratio = max(0.0, ar["hp"] / max(1, ar.get("max_hp", 5)))
+    hp_ratio = max(0.0, ar["hp"] / max(1, ar.get("max_hp", 4)))
     pygame.draw.rect(target, (13, 17, 23), (cx - bar_w // 2, cy - ar["r"] - 11, bar_w, 5))
     pygame.draw.rect(
         target,
