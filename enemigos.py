@@ -88,6 +88,7 @@ def crear_zarek(player):
         "attack_index": 0,
         "jump_phase": "none",
         "jump_timer": 0,
+        "jump_total_timer": 52,
         "jump_start_x": cx,
         "jump_start_y": cy,
         "jump_x": cx,
@@ -190,23 +191,39 @@ def _spawn_random_meteor_warning(game):
     margin_y = LAVA_BORDER + 75
     player = game.player
 
-    min_dist = 105.0
-    max_dist = 235.0
-    min_spacing = 95.0
+    px, py = player["x"], player["y"]
+    vx, vy = player.get("vx", 0.0), player.get("vy", 0.0)
+
+    # Predicción moderada para presionar la ruta sin caer clavado en el centro exacto
+    lead_frames = 24.0
+    pred_x = px + vx * lead_frames
+    pred_y = py + vy * lead_frames
+
+    min_spacing = 74.0
+    warnings = getattr(game, "meteor_warnings", ())
+    near_player_roll = random.random() < 0.75
 
     best_pos = None
-    for _ in range(14):
-        ang = random.random() * math.tau
-        dist = random.uniform(min_dist, max_dist)
-        mx = max(margin_x, min(WIDTH - margin_x, player["x"] + math.cos(ang) * dist))
-        my = max(margin_y, min(HEIGHT - margin_y, player["y"] + math.sin(ang) * dist))
+    for _ in range(16):
+        if near_player_roll:
+            ang = random.random() * math.tau
+            dist = random.uniform(26.0, 68.0)
+            mx = pred_x + math.cos(ang) * dist
+            my = pred_y + math.sin(ang) * dist
 
-        if math.hypot(mx - player["x"], my - player["y"]) < min_dist * 0.85:
-            continue
+            if math.hypot(mx - px, my - py) < 18.0:
+                mx += math.cos(ang) * 22.0
+                my += math.sin(ang) * 22.0
+        else:
+            mx = random.uniform(margin_x, WIDTH - margin_x)
+            my = random.uniform(margin_y, HEIGHT - margin_y)
+
+        mx = max(margin_x, min(WIDTH - margin_x, mx))
+        my = max(margin_y, min(HEIGHT - margin_y, my))
 
         too_close = any(
             math.hypot(mx - mw["x"], my - mw["y"]) < min_spacing
-            for mw in getattr(game, "meteor_warnings", ())
+            for mw in warnings
         )
         best_pos = (mx, my)
         if not too_close:
@@ -214,8 +231,8 @@ def _spawn_random_meteor_warning(game):
 
     if best_pos is None:
         best_pos = (
-            max(margin_x, min(WIDTH - margin_x, player["x"] + 150.0)),
-            max(margin_y, min(HEIGHT - margin_y, player["y"])),
+            max(margin_x, min(WIDTH - margin_x, px + 48.0)),
+            max(margin_y, min(HEIGHT - margin_y, py)),
         )
 
     if hasattr(game, "spawn_meteor_warning"):
@@ -489,7 +506,9 @@ def actualizar_enemigos(game, player, obstacles=()):
             b["cd"] = 66
     elif b["jump_phase"] == "warn":
         b["jump_timer"] -= 1
-        b["jump_height"] = math.sin((1 - b["jump_timer"] / 52) * math.pi * 0.5) * 18
+        total_warn = max(1, b.get("jump_total_timer", 52))
+        progress = 1.0 - max(0, b["jump_timer"]) / total_warn
+        b["jump_height"] = math.sin(progress * math.pi * 0.5) * 18
         if b["jump_timer"] <= 0:
             b["jump_phase"] = "air"
             b["jump_timer"] = 30
@@ -641,8 +660,10 @@ def actualizar_enemigos(game, player, obstacles=()):
                 game.audio.play("enemy_shot")
                 b["cd"] = 68 if low_hp else 88
             elif pattern == 2:
+                jump_frames = 44 if low_hp else 52
                 b["jump_phase"] = "warn"
-                b["jump_timer"] = 44 if low_hp else 52
+                b["jump_timer"] = jump_frames
+                b["jump_total_timer"] = jump_frames
                 pred_x = player["x"] + player.get("vx", 0.0) * 22
                 pred_y = player["y"] + player.get("vy", 0.0) * 22
                 b["jump_x"] = max(
@@ -715,7 +736,7 @@ def dibujar_arquero_dorado(target, ar):
     pygame.draw.circle(target, (255, 215, 0), (cx, cy), ar["r"], 2)
     pygame.draw.arc(target, (255, 243, 161), (cx - 11, cy - 13, 22, 22), 0, math.pi, 5)
     bar_w = 28
-    hp_ratio = max(0.0, ar["hp"] / max(1, ar.get("max_hp", 4)))
+    hp_ratio = max(0.0, ar["hp"] / max(1, ar.get("max_hp", 5)))
     pygame.draw.rect(target, (13, 17, 23), (cx - bar_w // 2, cy - ar["r"] - 11, bar_w, 5))
     pygame.draw.rect(
         target,
@@ -747,8 +768,11 @@ def dibujar_zarek(target, boss, font_bar):
         return
 
     if boss["jump_phase"] in ("warn", "air"):
+        total_warn = max(1, boss.get("jump_total_timer", 52))
         progress = (
-            1.0 - boss["jump_timer"] / 52 if boss["jump_phase"] == "warn" else 1.0
+            1.0 - max(0, boss["jump_timer"]) / total_warn
+            if boss["jump_phase"] == "warn"
+            else 1.0
         )
         alpha = int((0.18 + progress * 0.28) * 255)
         rad = int(boss["jump_radius"])
